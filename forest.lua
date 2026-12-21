@@ -10,6 +10,11 @@ function love.keypressed(key)
     elseif key == "down" then
         wide = wide - 0.1
     end
+    if key == "w" then
+        resolution = resolution + 0.5
+    elseif key == "s" then
+        resolution = resolution - 0.5
+    end
 end
 
 function getSpeed(layer)
@@ -58,14 +63,17 @@ function plane(img, layer, x, y, z, s)
 end
 
 function d3d(img, layer, x, y, z, s)
-  local yi = horizon + layer * resolution
-  for i = 1, z do
-    local yPos = y * scale(layer + i - 1)
-    local scaleu = s * scale(layer + i - 1)
-    drawParallax(img, layer + i - 1, x, yi - yPos, scaleu, scaleu, img:getWidth()/2, img:getHeight())
+  local startLayer = layer - z + 1
+  local yi = horizon + startLayer * resolution
+  for i = 0, z - 1 do
+    local curLayer = startLayer + i
+    local yPos = y * scale(curLayer)
+    local scaleu = s * scale(curLayer)
+    drawParallax(img, curLayer, x, yi - yPos, scaleu, scaleu, img:getWidth() / 2, img:getHeight())
     yi = yi + resolution
   end
 end
+
 
 function zdraw(img, layer, x, y, z, s, direction) --tell in the video that ai will just mess up polishing stuff, but great for prototypes
   local distance = camera.x - x
@@ -268,7 +276,7 @@ function groundParalax(img, s, mirrorx, mirrory)  --FIX HERE
       )
       slices[i] = quad
     end
-    runOnce = true
+    runOnce = false
   end
 
   for i = 0, winHeight / resolution - 1 do
@@ -301,70 +309,80 @@ function groundParalax(img, s, mirrorx, mirrory)  --FIX HERE
   end
 end
 
-local groundCache = {}
-local designH = 600   -- set this to your window height in conf.lua, where "bottom = scale s" should be
+local currentScene = {}
 
-function groundP(img, s, mirrorx, mirrory, fit)
-  s = s or 1
-  local w, h = img:getWidth(), img:getHeight()
-  local sw, sh = love.graphics.getDimensions()
-
-  if fit then s = s * (sh / designH) end     -- optional: ground follows window size (objects won't)
-
-  img:setWrap("repeat", mirrory and "mirroredrepeat" or "repeat")
-
-  -- fixed reference: independent of the current window size
-  local refLayer = math.ceil((designH - horizon) / resolution)
-  local refScale = scale(refLayer)
-  if refScale <= 0 then return end
-
-  local bottomWorld = camera.y + sh / 2
-  local N = math.max(1, math.ceil((bottomWorld - horizon) / resolution) + 1)
-
-  local quads = groundCache[img]
-  if not quads then
-    quads = {}
-    groundCache[img] = quads
-  end
-
-  local top, rows = {}, {}
-  local acc = h
-  for k = refLayer, 0, -1 do
-    rows[k] = resolution / (s * scale(k) / refScale)
-    acc = acc - rows[k]
-    top[k] = acc
-  end
-  acc = h
-  for k = refLayer + 1, N - 1 do
-    rows[k] = resolution / (s * scale(k) / refScale)
-    top[k] = acc
-    acc = acc + rows[k]
-  end
-
-  local left  = camera.x - sw / 2
-  local right = camera.x + sw / 2
-
-  for k = 0, N - 1 do
-    local sx = s * scale(k) / refScale
-    local tileW = w * sx
-
-    if tileW >= 1 then
-      local xi = -camera.x * getSpeed(k)
-      local y = horizon + k * resolution
-      quads[k] = quads[k] or love.graphics.newQuad(0, 0, w, h, w, h)
-      quads[k]:setViewport(0, top[k], w, rows[k], w, h)
-
-      local nStart = math.floor((left  - xi) / tileW + 0.5)
-      local nEnd   = math.floor((right - xi) / tileW + 0.5)
-      for n = nStart, nEnd do
-        local flip = (mirrorx and n % 2 ~= 0) and -sx or sx
-        love.graphics.draw(img, quads[k], xi + n * tileW, y, 0, flip, sx, w / 2, 0)
-      end
+local function distToCameraX(obj)
+    local minX = obj.minX or obj.x
+    local maxX = obj.maxX or obj.x
+    if camera.x < minX then
+        return minX - camera.x
+    elseif camera.x > maxX then
+        return camera.x - maxX
     end
-  end
+    return 0
 end
-function forest.draw()
-  print("Forest Draw")
+
+local function shouldDrawBefore(a, b)
+    local aFront, aBack = a.maxL, a.minL -- layer, layer - z
+    local bFront, bBack = b.maxL, b.minL -- layer, layer - z
+
+    -- 1. Depth [layer - z, layer]: if 'a' is completely behind 'b', draw 'a' first
+    if aFront <= bBack then
+        return true
+    end
+    if bFront <= aBack then
+        return false
+    end
+
+    -- Check if 'a' and 'b' share the same horizontal [minX, maxX] space
+    local aMinX, aMaxX = a.minX or a.x, a.maxX or a.x
+    local bMinX, bMaxX = b.minX or b.x, b.maxX or b.x
+    local xOverlaps = (aMaxX > bMinX) and (bMaxX > aMinX)
+
+    -- 2. If they are stacked in the same X column, bigger y draws on top
+    if xOverlaps and a.y ~= b.y then
+        return a.y < b.y
+    end
+
+    -- 3. Otherwise (side-by-side in X, or same y), closer edge to camera.x draws on top
+    local distA = distToCameraX(a)
+    local distB = distToCameraX(b)
+    if distA ~= distB then
+        return distA > distB
+    end
+
+    -- 4. Tie-breakers
+    if a.y ~= b.y then
+        return a.y < b.y
+    end
+    return aFront < bFront
+end
+
+
+function forest.setScene(scene)
+    currentScene = scene
+end
+
+function forest.render(scene)
+    -- Replaces table.sort(scene, sortScene) safely
+    for i = 2, #scene do
+        local item = scene[i]
+        local j = i - 1
+        while j >= 1 and shouldDrawBefore(item, scene[j]) do
+            scene[j + 1] = scene[j]
+            j = j - 1
+        end
+        scene[j + 1] = item
+    end
+
+    for i = 1, #scene do
+        local item = scene[i]
+        item.fn(unpack(item.args, 1, item.n))
+    end
+end
+
+function forest.Scenedraw()
+    forest.render(currentScene)
 end
 
 return forest
