@@ -25,10 +25,16 @@ function scale(layer)
     return 1 + getSpeed(layer)
 end
 
-function drawParallax(img, layer, x, y, scale, scaley, originx, originy, skewx, skewy)
-    local speed = getSpeed(layer)
-    x = x - (camera.x - x) * speed
-    love.graphics.draw(img, x, y, 0, scale, scaley, originx, originy, skewx, skewy)
+function parallax(img, quad, layer, x, y, r, scalex, scaley, originx, originy, skewx, skewy, cx)
+  local yi = horizon + layer * resolution
+  local yPos = y * scale(layer)
+  local xPos = cx and x or x - (camera.x - x) * getSpeed(layer)
+
+  if quad then
+    love.graphics.draw(img, quad, xPos, yi - yPos, r, scalex, scaley, originx, originy, skewx, skewy)
+  else
+    love.graphics.draw(img, xPos, yi - yPos, r, scalex, scaley, originx, originy, skewx, skewy)
+  end
 end
 
 function plane(img, layer, x, y, z, s)
@@ -52,28 +58,18 @@ function plane(img, layer, x, y, z, s)
     )
 
     local scalex = s * scale(layer - i) -- update scale for next sliced
-    local speed = getSpeed(layer - i)
-    local xPos = x - (camera.x - x) * speed
-    local yPos = y * scale(layer - i)
-    love.graphics.draw(img, quad, xPos, yi - yPos, 0, scalex, scut, w / 2, 0) 
-    yi = yi - resolution
-   
-    
+    parallax(img, quad, layer - i, x, y, 0, scalex, scut, w / 2, 0) 
   end
 end
 
 function d3d(img, layer, x, y, z, s)
   local startLayer = layer - z + 1
-  local yi = horizon + startLayer * resolution
   for i = 0, z - 1 do
     local curLayer = startLayer + i
-    local yPos = y * scale(curLayer)
     local scaleu = s * scale(curLayer)
-    drawParallax(img, curLayer, x, yi - yPos, scaleu, scaleu, img:getWidth() / 2, img:getHeight())
-    yi = yi + resolution
+    parallax(img, nil, curLayer, x, y, 0, scaleu, scaleu, img:getWidth() / 2, img:getHeight())
   end
 end
-
 
 function zdraw(img, layer, x, y, z, s, direction) --tell in the video that ai will just mess up polishing stuff, but great for prototypes
   local distance = camera.x - x
@@ -120,30 +116,25 @@ function zdraw(img, layer, x, y, z, s, direction) --tell in the video that ai wi
   local baseX = x - (camera.x - x) * getSpeed(layer - z)
 
   for i = 1, z do
-    local calc = scale(layer - i + 1)
-    local scaleY = s * calc --ARHH I FINALLY FIXED IT, AI DIDNT HELP ME WITH THIS SHIT
-    local yPos = y * calc
+    local scaleY = s * scale(layer - i + 1)--ARHH I FINALLY FIXED IT, AI DIDNT HELP ME WITH THIS SHIT
 
-    love.graphics.draw(
+    parallax(
       img,
       slices[i],
+      layer - i + 1,
       baseX + (i - 1) * sliceWidth * scaleu,
-      bottomY - yPos,
+      y,
       0,
       scaleu,
       scaleY,
       w,
-      h
+      h, nil, nil, 
+      true
     )
-
-    
-
-    bottomY = bottomY - resolution
   end
 end
 
 function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, scaleY, pxX, pxY)
-  
   local frontY = horizon + layer * resolution - y * (1 + wide * (1 - (layer) / middle))
   local backY = (horizon + (layer - z) * resolution) - y * (1 + wide * (1 - (layer - z) / middle))
   local w
@@ -187,9 +178,9 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
   if back then
     local backW = back:getWidth()
     local backH = back:getHeight()
-    drawParallax(
-      back, layer - z, 
-      x, backY, 
+    parallax(
+      back, nil, layer - z, 
+      x, y, 0,
       w / backW * scaleX * scale(layer - z), 
       h / backH * scaleY * scale(layer - z), 
       backW/2, 
@@ -240,9 +231,9 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
   if front then
     local frontW = front:getWidth()
     local frontH = front:getHeight()
-    drawParallax(
-      front, layer, 
-      x, frontY, 
+    parallax(
+      front, nil, layer, 
+      x, y, 0,
       w / frontW * scaleX * scale(layer), 
       h / frontH * scaleY * scale(layer), 
       frontW/2, 
@@ -253,9 +244,8 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
 
 end
 
-local runOnce = false
 local slices = {}
-function groundParalax(img, s, mirrorx, mirrory)  --FIX HERE
+function groundParallax(img, s, mirrorx, mirrory)
   s = s or 1
   local yPos = horizon
   local w = img:getWidth()
@@ -265,19 +255,17 @@ function groundParalax(img, s, mirrorx, mirrory)  --FIX HERE
   local num = math.max(1, math.floor(h * s / resolution))
   local edge = resolution / s
   
-  if not runOnce then
-    for i = 0, num - 1 do
-      local quad = love.graphics.newQuad(
-        0,
-        i * edge,
-        w,
-        edge,
-        w, h
-      )
-      slices[i] = quad
-    end
-    runOnce = false
+  for i = 0, num - 1 do
+    local quad = love.graphics.newQuad(
+      0,
+      i * edge,
+      w,
+      edge,
+      w, h
+    )
+    slices[i] = quad
   end
+  
 
   for i = 0, winHeight / resolution - 1 do
     local period = (num - 1) * 2
@@ -307,82 +295,6 @@ function groundParalax(img, s, mirrorx, mirrory)  --FIX HERE
     end
     yPos = yPos + resolution
   end
-end
-
-local currentScene = {}
-
-local function distToCameraX(obj)
-    local minX = obj.minX or obj.x
-    local maxX = obj.maxX or obj.x
-    if camera.x < minX then
-        return minX - camera.x
-    elseif camera.x > maxX then
-        return camera.x - maxX
-    end
-    return 0
-end
-
-local function shouldDrawBefore(a, b)
-    local aFront, aBack = a.maxL, a.minL -- layer, layer - z
-    local bFront, bBack = b.maxL, b.minL -- layer, layer - z
-
-    -- 1. Depth [layer - z, layer]: if 'a' is completely behind 'b', draw 'a' first
-    if aFront <= bBack then
-        return true
-    end
-    if bFront <= aBack then
-        return false
-    end
-
-    -- Check if 'a' and 'b' share the same horizontal [minX, maxX] space
-    local aMinX, aMaxX = a.minX or a.x, a.maxX or a.x
-    local bMinX, bMaxX = b.minX or b.x, b.maxX or b.x
-    local xOverlaps = (aMaxX > bMinX) and (bMaxX > aMinX)
-
-    -- 2. If they are stacked in the same X column, bigger y draws on top
-    if xOverlaps and a.y ~= b.y then
-        return a.y < b.y
-    end
-
-    -- 3. Otherwise (side-by-side in X, or same y), closer edge to camera.x draws on top
-    local distA = distToCameraX(a)
-    local distB = distToCameraX(b)
-    if distA ~= distB then
-        return distA > distB
-    end
-
-    -- 4. Tie-breakers
-    if a.y ~= b.y then
-        return a.y < b.y
-    end
-    return aFront < bFront
-end
-
-
-function forest.setScene(scene)
-    currentScene = scene
-end
-
-function forest.render(scene)
-    -- Replaces table.sort(scene, sortScene) safely
-    for i = 2, #scene do
-        local item = scene[i]
-        local j = i - 1
-        while j >= 1 and shouldDrawBefore(item, scene[j]) do
-            scene[j + 1] = scene[j]
-            j = j - 1
-        end
-        scene[j + 1] = item
-    end
-
-    for i = 1, #scene do
-        local item = scene[i]
-        item.fn(unpack(item.args, 1, item.n))
-    end
-end
-
-function forest.Scenedraw()
-    forest.render(currentScene)
 end
 
 return forest
