@@ -5,8 +5,7 @@ middle = 54
 horizon = 280
 drawList = {}
 camLayer = 54
-
-
+offset = 0
 
 function queue(...)
   table.insert(drawList, { n = select("#", ...), id = #drawList + 1, ... })
@@ -309,9 +308,10 @@ function groundParallax(img, s, mirrorx, mirrory)
     if tileW >= 1 then
       for n = nStart, nEnd do
         local currentScaleX = (mirrorx and n % 2 ~= 0) and -scalex or scalex
-        queue(img, slices[index], i, xPos + n * tileW, 0, 0, currentScaleX, scaley, w / 2, oy, nil, nil, true)
+        love.graphics.draw(img, slices[index], xPos + n * tileW, yPos, 0, currentScaleX, scaley, w / 2, oy)
       end
     end
+    yPos = yPos + resolution
   end
 end
 
