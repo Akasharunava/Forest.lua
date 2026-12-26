@@ -284,8 +284,9 @@ function groundParallax(img, s, mirrorx, mirrory)
     slices[i] = quad
   end
   
+  local bottom = camera.y + winHeight / 2   -- bottom edge of what you see
 
-  for i = 0, winHeight / resolution - 1 do
+  for i = 0, math.ceil((bottom - horizon) / resolution) do
     local period = (num - 1) * 2
     local index = (mirrory and period > 0) and (num - 1 - math.abs((i % period) - (num - 1))) or (i % num) --ping-pong (triangle wave) formula
     local o = mirrory and (i % period) - (num - 1) or 0
