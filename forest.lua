@@ -1,8 +1,19 @@
 local forest = {}
-local wide = -0.5
-local resolution = 4
-local middle = 54
-local horizon = 280
+wide = -0.5
+resolution = 4
+middle = 54
+horizon = 280
+drawList = {}
+
+function queue(...)
+  table.insert(drawList, { n = select("#", ...), id = #drawList + 1, ... })
+end
+
+local function dist(d)
+  local layer, x, cx = d[3], d[4], d[13]
+  local xPos = cx and x or x - (camera.x - x) * getSpeed(layer)
+  return math.abs(camera.x - xPos)
+end
 
 function love.keypressed(key)
     if key == "up" then
@@ -11,9 +22,9 @@ function love.keypressed(key)
         wide = wide - 0.1
     end
     if key == "w" then
-        resolution = resolution + 0.5
+        resolution = resolution + 0.6
     elseif key == "s" then
-        resolution = resolution - 0.5
+        resolution = resolution - 0.6
     end
 end
 
@@ -58,7 +69,7 @@ function plane(img, layer, x, y, z, s)
     )
 
     local scalex = s * scale(layer - i) -- update scale for next sliced
-    parallax(img, quad, layer - i, x, y, 0, scalex, scut, w / 2, 0) 
+    queue(img, quad, layer - i, x, y, 0, scalex, scut, w / 2, 0) 
   end
 end
 
@@ -67,11 +78,11 @@ function d3d(img, layer, x, y, z, s)
   for i = 0, z - 1 do
     local curLayer = startLayer + i
     local scaleu = s * scale(curLayer)
-    parallax(img, nil, curLayer, x, y, 0, scaleu, scaleu, img:getWidth() / 2, img:getHeight())
+    queue(img, nil, curLayer, x, y, 0, scaleu, scaleu, img:getWidth() / 2, img:getHeight())
   end
 end
 
-function zdraw(img, layer, x, y, z, s, direction) --tell in the video that ai will just mess up polishing stuff, but great for prototypes
+function zdraw(img, layer, x, y, z, s, direction, trim) --tell in the video that ai will just mess up polishing stuff, but great for prototypes
   local distance = camera.x - x
   local depthConst = middle / math.abs(wide)
   local scaleu
@@ -116,9 +127,10 @@ function zdraw(img, layer, x, y, z, s, direction) --tell in the video that ai wi
   local baseX = x - (camera.x - x) * getSpeed(layer - z)
 
   for i = 1, z do
-    local scaleY = s * scale(layer - i + 1)--ARHH I FINALLY FIXED IT, AI DIDNT HELP ME WITH THIS SHIT
+    local calc = scale(layer - i + 1)
+    local scaleY = s * calc - (trim or 0) / h --ARHH I FINALLY FIXED IT, AI DIDNT HELP ME WITH THIS SHIT
 
-    parallax(
+    queue(
       img,
       slices[i],
       layer - i + 1,
@@ -140,7 +152,6 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
   local w
   local h
   local face = front or back
- 
 
   scaleX = scaleX or 1
   scaleY = scaleY or scaleX
@@ -162,7 +173,8 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
   else
     h = 0
   end
-  
+
+  local trim = math.max(0, resolution + (y + h * scaleY) * wide / middle)
   local lx = x - w / 2 * scaleX
   local rx = x + w / 2 * scaleX
 
@@ -178,7 +190,7 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
   if back then
     local backW = back:getWidth()
     local backH = back:getHeight()
-    parallax(
+    queue(
       back, nil, layer - z, 
       x, y, 0,
       w / backW * scaleX * scale(layer - z), 
@@ -189,33 +201,33 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
     )
   end
 
-  function drawLeft()
+  local function drawLeft(t)
     if left then
       local leftH = left:getHeight()
       zdraw(
         left, layer, 
         x - w / 2 * scaleX, y, z, 
-        h / leftH * scaleY
+        h / leftH * scaleY, nil, t
       )
     end
   end
 
-  function drawRight()
+  local function drawRight(t)
     if right then
       local rightH = right:getHeight()
       zdraw(
         right, layer, 
         x + w / 2 * scaleX, y, z, 
-        h / rightH * scaleY
+        h / rightH * scaleY, nil, t
       )
     end
   end
 
   if math.abs(lx - camera.x) > math.abs(rx - camera.x) then
-    drawLeft()
+    drawLeft(trim)
     drawRight()
   else
-    drawRight()
+    drawRight(trim)
     drawLeft()
   end
 
@@ -231,7 +243,7 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
   if front then
     local frontW = front:getWidth()
     local frontH = front:getHeight()
-    parallax(
+    queue(
       front, nil, layer, 
       x, y, 0,
       w / frontW * scaleX * scale(layer), 
@@ -253,7 +265,7 @@ function groundParallax(img, s, mirrorx, mirrory)
   local winWidth = love.graphics.getWidth()
   local winHeight = love.graphics.getHeight()
   local num = math.max(1, math.floor(h * s / resolution))
-  local edge = resolution / s
+  local edge = 4 / s
   
   for i = 0, num - 1 do
     local quad = love.graphics.newQuad(
@@ -272,7 +284,7 @@ function groundParallax(img, s, mirrorx, mirrory)
     local index = (mirrory and period > 0) and (num - 1 - math.abs((i % period) - (num - 1))) or (i % num) --ping-pong (triangle wave) formula
     local o = mirrory and (i % period) - (num - 1) or 0
     local oy = 0
-    local scaley = s
+    local scaley = s * resolution / 4
     if mirrory and o and o > 0 then
       scaley = -s
       oy = edge
@@ -294,6 +306,23 @@ function groundParallax(img, s, mirrorx, mirrory)
       end
     end
     yPos = yPos + resolution
+  end
+end
+
+function flush()
+ table.sort(drawList, function(a, b)
+    if a[3] ~= b[3] then
+      return a[3] < b[3]          -- layer: low to high
+    end
+    local da, db = dist(a), dist(b)
+    if da ~= db then
+      return da > db              -- bigger first
+    end
+    return a.id < b.id            -- tie: keep queue order
+  end)
+
+  for i, d in ipairs(drawList) do
+    parallax(unpack(d, 1, d.n))
   end
 end
 
