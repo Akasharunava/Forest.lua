@@ -4,6 +4,9 @@ resolution = 4
 middle = 54
 horizon = 280
 drawList = {}
+camLayer = 54
+
+
 
 function queue(...)
   table.insert(drawList, { n = select("#", ...), id = #drawList + 1, ... })
@@ -21,11 +24,7 @@ function love.keypressed(key)
     elseif key == "down" then
         wide = wide - 0.1
     end
-    if key == "w" then
-        resolution = resolution + 0.6
-    elseif key == "s" then
-        resolution = resolution - 0.6
-    end
+
 end
 
 function getSpeed(layer)
@@ -223,12 +222,20 @@ function draw(front, back, right, left, top, bottom, layer, x, y, z, scaleX, sca
     end
   end
 
-  if math.abs(lx - camera.x) > math.abs(rx - camera.x) then
-    drawLeft(trim)
-    drawRight()
+  if front then
+    if math.abs(lx - camera.x) > math.abs(rx - camera.x) then
+      drawRight()
+    else
+      drawLeft()
+    end
   else
-    drawRight(trim)
-    drawLeft()
+    if math.abs(lx - camera.x) > math.abs(rx - camera.x) then
+      drawLeft(trim)
+      drawRight()
+    else
+      drawRight(trim)
+      drawLeft()
+    end
   end
 
   if top then
@@ -264,9 +271,9 @@ function groundParallax(img, s, mirrorx, mirrory)
   local h = img:getHeight()
   local winWidth = love.graphics.getWidth()
   local winHeight = love.graphics.getHeight()
-  local num = math.max(1, math.floor(h * s / resolution))
   local edge = 4 / s
-  
+  local num = math.max(1, math.floor(h /edge))
+
   for i = 0, num - 1 do
     local quad = love.graphics.newQuad(
       0,
@@ -286,7 +293,7 @@ function groundParallax(img, s, mirrorx, mirrory)
     local oy = 0
     local scaley = s * resolution / 4
     if mirrory and o and o > 0 then
-      scaley = -s
+      scaley = -scaley
       oy = edge
     end
     local scalex = s * scale(0 + i)
